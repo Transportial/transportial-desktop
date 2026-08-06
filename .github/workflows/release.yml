@@ -1,0 +1,178 @@
+name: Release
+
+# Tag-driven: `git tag v1.2.3 && git push --tags` builds, signs, notarises and
+# uploads all three platforms. The GitHub release is created as a DRAFT — press
+# Publish when you are happy with it, because electron-updater only offers a
+# release to installed clients once it is published.
+#
+# Everything Apple-related belongs to the developers@transportial.com team: the
+# Developer ID certificate, the notarisation credentials and the Team ID must
+# all come from that account. Apple rejects a build signed by one team and
+# notarised with another's credentials.
+on:
+  push:
+    tags:
+      - 'v*'
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'Build and sign without creating a release'
+        type: boolean
+        default: false
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write # required to create the release and upload assets
+
+jobs:
+  build:
+    name: ${{ matrix.name }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 60
+
+    # The `secrets` context cannot be used in a step's `if:` — only `env` can.
+    # Reducing them to booleans here is what makes the conditions below legal.
+    env:
+      HAS_APPLE_API_KEY: ${{ secrets.APPLE_API_KEY_P8 != '' }}
+      HAS_APPLE_ID_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD != '' }}
+
+    strategy:
+      # One platform failing must not throw away the others' artefacts —
+      # notarisation in particular can fail on Apple's side and be fine on a retry.
+      fail-fast: false
+      matrix:
+        include:
+          - os: macos-14
+            name: macOS (arm64 + x64)
+            command: build:mac
+          - os: windows-latest
+            name: Windows
+            command: build:win
+          - os: ubuntu-latest
+            name: Linux
+            command: build:linux
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Run tests
+        run: npm test
+
+      # A tag that disagrees with package.json produces a release whose assets
+      # advertise a different version than the one clients check against — the
+      # updater then either never offers it or loops. Cheaper to fail here.
+      - name: Check the tag matches package.json
+        if: startsWith(github.ref, 'refs/tags/v')
+        shell: bash
+        run: |
+          tag="${GITHUB_REF_NAME#v}"
+          package="$(node -p "require('./package.json').version")"
+          if [ "$tag" != "$package" ]; then
+            echo "::error::tag $GITHUB_REF_NAME does not match package.json version $package"
+            exit 1
+          fi
+
+      # The App Store Connect API key is the preferred credential for a shared
+      # team account: it is not tied to a person, survives password changes and
+      # 2FA, and can be revoked on its own. Written to disk because notarytool
+      # takes a file path, and removed again at the end of the job.
+      - name: Provide the App Store Connect API key
+        id: api-key
+        if: runner.os == 'macOS' && env.HAS_APPLE_API_KEY == 'true'
+        shell: bash
+        env:
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+        run: |
+          key_path="$RUNNER_TEMP/AuthKey_${APPLE_API_KEY_ID}.p8"
+          printf '%s' "$APPLE_API_KEY_P8" | base64 --decode > "$key_path"
+          echo "path=$key_path" >> "$GITHUB_OUTPUT"
+          echo "API key written for key id $APPLE_API_KEY_ID"
+
+      - name: Check the Apple signing credentials are present
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+        run: |
+          if [ -z "$CSC_LINK" ]; then
+            echo "::error::CSC_LINK is missing — the build would silently produce an unsigned app that Gatekeeper blocks"
+            exit 1
+          fi
+          if [ -z "$APPLE_TEAM_ID" ]; then
+            echo "::error::APPLE_TEAM_ID is missing (the developers@transportial.com team id)"
+            exit 1
+          fi
+          if [ "$HAS_APPLE_API_KEY" != "true" ] && [ "$HAS_APPLE_ID_PASSWORD" != "true" ]; then
+            echo "::error::no notarisation credentials — set APPLE_API_KEY_P8 + APPLE_API_KEY_ID + APPLE_API_ISSUER, or APPLE_ID + APPLE_APP_SPECIFIC_PASSWORD"
+            exit 1
+          fi
+
+      - name: Build, sign and publish
+        shell: bash
+        env:
+          # Release feed + asset upload. GITHUB_TOKEN is scoped to this repo.
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+          # macOS signing: base64 of the Developer ID Application .p12,
+          # issued under the developers@transportial.com team.
+          CSC_LINK: ${{ secrets.CSC_LINK }}
+          CSC_KEY_PASSWORD: ${{ secrets.CSC_KEY_PASSWORD }}
+
+          # Notarisation, option A — App Store Connect API key (preferred).
+          APPLE_API_KEY: ${{ steps.api-key.outputs.path }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+
+          # Notarisation, option B — Apple ID + app-specific password. Both must
+          # belong to developers@transportial.com, not a personal Apple ID.
+          APPLE_ID: ${{ secrets.APPLE_ID }}
+          APPLE_APP_SPECIFIC_PASSWORD: ${{ secrets.APPLE_APP_SPECIFIC_PASSWORD }}
+          APPLE_TEAM_ID: ${{ secrets.APPLE_TEAM_ID }}
+
+          # Windows signing. Optional — without it the installer still builds,
+          # and SmartScreen warns on download until a certificate is added.
+          WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
+          WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
+        run: |
+          if [ "${{ inputs.dry_run }}" = "true" ]; then
+            npm run ${{ matrix.command }} -- --publish never
+          else
+            npm run ${{ matrix.command }} -- --publish always
+          fi
+
+      - name: Remove the API key from the runner
+        if: always() && steps.api-key.outputs.path != ''
+        shell: bash
+        run: rm -f "${{ steps.api-key.outputs.path }}"
+
+      # Kept regardless of publishing, so a failed upload does not mean a lost
+      # build — and so a dry run still gives you something to install and check.
+      - name: Upload build artefacts
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: ${{ runner.os }}-installers
+          retention-days: 14
+          if-no-files-found: warn
+          path: |
+            builds/*.dmg
+            builds/*.zip
+            builds/*.exe
+            builds/*.AppImage
+            builds/*.deb
+            builds/*.rpm
+            builds/*.tar.gz
+            builds/latest*.yml

@@ -1,0 +1,173 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src 'self'; font-src 'self'; style-src 'self' 'unsafe-inline'; script-src 'unsafe-inline'"
+    />
+    <title>Transportial</title>
+    <link rel="stylesheet" href="shell.css" />
+    <style>
+      body {
+        background: var(--surface);
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        padding: 24px;
+        overflow: auto;
+      }
+
+      .card {
+        width: min(560px, 100%);
+        padding: 34px 36px 26px;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 16px;
+        box-shadow: var(--shadow);
+      }
+
+      .head {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+        margin-bottom: 26px;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: 19px;
+        font-weight: 600;
+        letter-spacing: -0.01em;
+      }
+
+      p {
+        margin: 8px 0 0;
+        color: var(--muted);
+        font-size: 13.5px;
+        line-height: 1.65;
+      }
+
+      .target {
+        display: block;
+        margin: 22px 0;
+        padding: 11px 13px;
+        border-radius: 9px;
+        background: var(--surface);
+        border: 1px solid var(--border);
+        font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+        font-size: 11.5px;
+        color: var(--muted);
+        word-break: break-all;
+      }
+
+      .actions {
+        display: flex;
+        gap: 10px;
+        flex-wrap: wrap;
+      }
+
+      .foot {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        margin-top: 28px;
+        padding-top: 18px;
+        border-top: 1px solid var(--border);
+      }
+
+      .countdown {
+        font-size: 12px;
+        color: var(--muted);
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="head">
+        <div class="wordmark wordmark--small">transportial</div>
+        <div class="brand-rule" style="width: 44px"></div>
+      </div>
+
+      <h1 id="title">No connection to the platform</h1>
+      <p id="description">
+        The desktop app could not reach the platform. It keeps trying on its own — everything
+        reconnects as soon as the network is back.
+      </p>
+
+      <code class="target" id="target"></code>
+
+      <div class="actions">
+        <button class="primary" id="retry" type="button">Try again</button>
+        <button id="environment" type="button">Switch environment…</button>
+        <button id="quit" type="button">Quit</button>
+      </div>
+
+      <div class="foot">
+        <span class="countdown" id="countdown"></span>
+        <img class="mark mark--light" src="../../../resources/icons/logo-mark.svg" alt="" />
+        <img class="mark mark--dark" src="../../../resources/icons/logo-mark-dark.svg" alt="" />
+      </div>
+    </main>
+
+    <script>
+      (function () {
+        var params = new URLSearchParams(window.location.search);
+        var target = params.get('url') || '';
+        var description = params.get('description') || '';
+        var code = params.get('code') || '';
+
+        document.getElementById('target').textContent =
+          target + (code ? '  ·  ' + description + ' (' + code + ')' : '');
+
+        // ERR_NAME_NOT_RESOLVED / ERR_INTERNET_DISCONNECTED read as "you are
+        // offline"; anything else is more likely the deployment itself.
+        if (code && ['-105', '-106', '-118', '-109'].indexOf(code) === -1) {
+          document.getElementById('title').textContent = 'The platform did not respond';
+          document.getElementById('description').textContent =
+            'The address is reachable but did not return the application. Check the environment ' +
+            'below, or try again in a moment.';
+        }
+
+        var retryButton = document.getElementById('retry');
+        var countdownElement = document.getElementById('countdown');
+
+        retryButton.addEventListener('click', function () {
+          retryButton.disabled = true;
+          countdownElement.textContent = 'Reconnecting…';
+          window.shellPage.retry();
+        });
+
+        document.getElementById('environment').addEventListener('click', function () {
+          window.shellPage.chooseEnvironment();
+        });
+
+        document.getElementById('quit').addEventListener('click', function () {
+          window.shellPage.quit();
+        });
+
+        // Backs off 10s, 20s, 40s, capped at a minute, so a laptop left on the
+        // lock screen does not hammer a down deployment for hours. Each retry
+        // reloads this page, so the attempt count comes from the shell rather
+        // than a variable that would reset every time.
+        var attempt = parseInt(params.get('attempt') || '1', 10) || 1;
+        var delay = Math.min(10 * Math.pow(2, attempt - 1), 60);
+        var remaining = delay;
+
+        setInterval(function () {
+          remaining -= 1;
+
+          if (remaining > 0) {
+            countdownElement.textContent = 'Trying again in ' + remaining + 's';
+            return;
+          }
+
+          countdownElement.textContent = 'Reconnecting…';
+          remaining = delay;
+          window.shellPage.retry();
+        }, 1000);
+      })();
+    </script>
+  </body>
+</html>

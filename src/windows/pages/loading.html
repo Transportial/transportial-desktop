@@ -1,0 +1,102 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta
+      http-equiv="Content-Security-Policy"
+      content="default-src 'none'; img-src 'self'; font-src 'self'; style-src 'self' 'unsafe-inline'"
+    />
+    <title>Transportial</title>
+    <link rel="stylesheet" href="shell.css" />
+    <style>
+      body {
+        background: transparent;
+        display: flex;
+      }
+
+      .splash {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        justify-content: space-between;
+        padding: 24px 28px 18px;
+        background: var(--card);
+        border: 1px solid var(--border);
+        border-radius: 14px;
+        box-shadow: var(--shadow);
+        overflow: hidden;
+      }
+
+      .top {
+        display: flex;
+        flex-direction: column;
+        gap: 14px;
+      }
+
+      .status {
+        font-size: 12.5px;
+        color: var(--muted);
+      }
+
+      /* Indeterminate: the shell has no idea how far the app has got. */
+      .track {
+        position: relative;
+        height: 3px;
+        border-radius: 3px;
+        background: var(--border);
+        overflow: hidden;
+      }
+
+      .track::after {
+        content: '';
+        position: absolute;
+        inset: 0;
+        width: 38%;
+        border-radius: 3px;
+        background: linear-gradient(90deg, var(--brand-green), var(--brand-teal));
+        animation: sweep 1.4s cubic-bezier(0.45, 0, 0.35, 1) infinite;
+      }
+
+      @keyframes sweep {
+        0% {
+          transform: translateX(-105%);
+        }
+        100% {
+          transform: translateX(300%);
+        }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .track::after {
+          animation: none;
+          width: 100%;
+          opacity: 0.45;
+        }
+      }
+
+      .foot {
+        display: flex;
+        align-items: center;
+        justify-content: center;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="splash">
+      <div class="top">
+        <div class="wordmark">transportial</div>
+        <div class="brand-rule" style="width: 52px"></div>
+      </div>
+
+      <div class="top">
+        <div class="status">Starting…</div>
+        <div class="track"></div>
+      </div>
+
+      <div class="foot">
+        <img class="mark mark--light" src="../../../resources/icons/logo-mark.svg" alt="" />
+        <img class="mark mark--dark" src="../../../resources/icons/logo-mark-dark.svg" alt="" />
+      </div>
+    </main>
+  </body>
+</html>

@@ -1,0 +1,119 @@
+{
+  "name": "transportial",
+  "version": "1.0.0",
+  "description": "Transportial desktop client",
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "dev": "electron . --url=http://localhost:3000",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "build:all": "electron-builder -mwl",
+    "build:mac": "electron-builder --mac",
+    "build:win": "electron-builder --win",
+    "build:linux": "electron-builder --linux",
+    "brand:dev": "node scripts/brand-dev-electron.js",
+    "brand:dev:revert": "node scripts/brand-dev-electron.js --revert"
+  },
+  "build": {
+    "appId": "com.transportial.desktop",
+    "productName": "Transportial",
+    "protocols": [
+      {
+        "name": "Transportial",
+        "schemes": [
+          "transportial"
+        ]
+      }
+    ],
+    "publish": [
+      {
+        "provider": "github",
+        "owner": "Transportial",
+        "repo": "transportial-desktop",
+        "releaseType": "draft"
+      }
+    ],
+    "mac": {
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "icon": "resources/icons/icon.png",
+      "category": "public.app-category.business",
+      "entitlements": "settings/entitlements.mac.plist",
+      "entitlementsInherit": "settings/entitlements.mac.plist",
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64",
+            "x64"
+          ]
+        }
+      ],
+      "notarize": true,
+      "darkModeSupport": true
+    },
+    "win": {
+      "icon": "resources/icons/icon.png",
+      "target": "nsis"
+    },
+    "nsis": {
+      "oneClick": false,
+      "perMachine": false,
+      "allowToChangeInstallationDirectory": true,
+      "deleteAppDataOnUninstall": false
+    },
+    "linux": {
+      "icon": "resources/icons/icon.png",
+      "target": [
+        "deb",
+        "AppImage",
+        "rpm",
+        "tar.gz"
+      ],
+      "category": "Office",
+      "desktop": {
+        "entry": {
+          "MimeType": "x-scheme-handler/transportial;"
+        }
+      }
+    },
+    "extraMetadata": {
+      "main": "src/main.js"
+    },
+    "files": [
+      "src/**/*",
+      "resources/**/*",
+      "!test/**/*",
+      "!**/*.test.js",
+      "!scripts/**/*"
+    ],
+    "directories": {
+      "output": "./builds"
+    },
+    "extends": null
+  },
+  "keywords": [
+    "transportial",
+    "otms",
+    "transport",
+    "desktop"
+  ],
+  "author": "No Name B.V.",
+  "license": "ISC",
+  "devDependencies": {
+    "electron": "^43.3.0",
+    "electron-builder": "^26.15.3",
+    "vitest": "^4.1.10"
+  },
+  "dependencies": {
+    "electron-updater": "^6.8.9"
+  }
+}

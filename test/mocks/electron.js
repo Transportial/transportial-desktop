@@ -1,0 +1,141 @@
+import { vi } from 'vitest';
+
+/**
+ * Stand-in for the `electron` module so the shell's logic can be unit tested in
+ * plain Node.  Only the surface the modules under test actually touch is
+ * implemented — anything missing should fail loudly rather than silently
+ * pretend to work.
+ */
+
+export const shownNotifications = [];
+
+export class Notification {
+  static isSupported() {
+    return true;
+  }
+
+  constructor(options) {
+    this.options = options;
+    this.listeners = {};
+  }
+
+  on(eventName, listener) {
+    this.listeners[eventName] = listener;
+    return this;
+  }
+
+  show() {
+    shownNotifications.push(this.options);
+  }
+}
+
+export const app = {
+  getVersion: () => '1.0.0',
+  getLocale: () => 'en-GB',
+  getPath: () => '/tmp/transportial-desktop-test',
+  isPackaged: false,
+  setBadgeCount: vi.fn(() => true),
+  dock: { setBadge: vi.fn(), bounce: vi.fn() },
+  quit: vi.fn(),
+  name: 'Transportial OTMS',
+};
+
+export const shell = {
+  openExternal: vi.fn(() => Promise.resolve()),
+  showItemInFolder: vi.fn(),
+  openPath: vi.fn(() => Promise.resolve('')),
+};
+
+export const nativeImage = {
+  createFromDataURL: vi.fn((url) => ({ url })),
+  createFromPath: vi.fn(() => ({ resize: vi.fn(() => ({})) })),
+};
+
+export const nativeTheme = { shouldUseDarkColors: false };
+
+export const screen = { getAllDisplays: () => [{ workArea: { x: 0, y: 0, width: 1680, height: 1050 } }] };
+
+export const BrowserWindow = Object.assign(
+  vi.fn(function BrowserWindowMock() {
+    this.id = 1;
+    this.webContents = { send: vi.fn(), on: vi.fn() };
+    this.isDestroyed = () => false;
+    this.isFocused = () => false;
+    this.on = vi.fn();
+    this.once = vi.fn();
+    this.loadURL = vi.fn(() => Promise.resolve());
+    this.loadFile = vi.fn(() => Promise.resolve());
+  }),
+  {
+    fromId: vi.fn(() => null),
+    fromWebContents: vi.fn(() => null),
+    getAllWindows: vi.fn(() => []),
+  }
+);
+
+export const ipcMain = { handle: vi.fn(), on: vi.fn() };
+export const ipcRenderer = { invoke: vi.fn(), on: vi.fn(), removeListener: vi.fn(), send: vi.fn() };
+export const contextBridge = { exposeInMainWorld: vi.fn() };
+export const webUtils = { getPathForFile: vi.fn(() => '/tmp/file.pdf') };
+export const globalShortcut = {
+  register: vi.fn(() => true),
+  unregister: vi.fn(),
+  unregisterAll: vi.fn(),
+};
+export const powerMonitor = { on: vi.fn() };
+export const net = { isOnline: vi.fn(() => true) };
+export const dialog = { showMessageBox: vi.fn(() => Promise.resolve({ response: 1 })) };
+export const session = { defaultSession: { on: vi.fn() } };
+
+export const Menu = {
+  buildFromTemplate: vi.fn((template) => ({ template, popup: vi.fn() })),
+  setApplicationMenu: vi.fn(),
+};
+
+export class MenuItem {
+  constructor(options) {
+    Object.assign(this, options);
+  }
+}
+
+export class Tray {
+  constructor() {
+    this.listeners = {};
+  }
+
+  on(eventName, listener) {
+    this.listeners[eventName] = listener;
+  }
+
+  setToolTip() {}
+
+  setContextMenu() {}
+
+  isDestroyed() {
+    return false;
+  }
+
+  destroy() {}
+}
+
+export default {
+  app,
+  shell,
+  nativeImage,
+  nativeTheme,
+  screen,
+  BrowserWindow,
+  ipcMain,
+  ipcRenderer,
+  contextBridge,
+  webUtils,
+  globalShortcut,
+  powerMonitor,
+  net,
+  dialog,
+  session,
+  Menu,
+  MenuItem,
+  Notification,
+  Tray,
+};

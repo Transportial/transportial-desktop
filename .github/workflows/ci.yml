@@ -1,0 +1,59 @@
+name: CI
+
+# Every push and pull request. Deliberately cheap: no signing, no notarisation,
+# no release — just the checks that catch a broken shell before a tag does.
+on:
+  push:
+    branches: ['**']
+    tags-ignore: ['v*'] # tags are the release workflow's job
+  pull_request:
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    name: Tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+      - run: npm test
+
+  package:
+    name: Package (unsigned)
+    runs-on: macos-14
+    timeout-minutes: 30
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - run: npm ci
+
+      # Catches what unit tests cannot: a bad electron-builder config, a missing
+      # resource, an entitlements file that moved. Unsigned and never published.
+      - name: Package without signing
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: false
+        run: npx electron-builder --mac --dir --publish never
+
+      - name: Check the bundle identity
+        run: |
+          plist="builds/mac-arm64/Transportial.app/Contents/Info.plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleName" "$plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleIdentifier" "$plist"
+          /usr/libexec/PlistBuddy -c "Print :CFBundleURLTypes:0:CFBundleURLSchemes:0" "$plist"
