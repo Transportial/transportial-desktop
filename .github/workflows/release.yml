@@ -31,7 +31,11 @@ jobs:
   build:
     name: ${{ matrix.name }}
     runs-on: ${{ matrix.os }}
-    timeout-minutes: 60
+    # Per platform: notarisation is a queue at Apple's end, not our compute, and
+    # two archives (arm64 + x64) go through it sequentially. 15 minutes each is
+    # typical, 30+ happens under load — a shared 60 would kill a healthy build.
+    # Windows and Linux never wait on anything external, so they fail fast.
+    timeout-minutes: ${{ matrix.timeoutMinutes }}
 
     # The `secrets` context cannot be used in a step's `if:` — only `env` can.
     # Reducing them to booleans here is what makes the conditions below legal.
@@ -48,12 +52,15 @@ jobs:
           - os: macos-14
             name: macOS (arm64 + x64)
             command: build:mac
+            timeoutMinutes: 120
           - os: windows-latest
             name: Windows
             command: build:win
+            timeoutMinutes: 30
           - os: ubuntu-latest
             name: Linux
             command: build:linux
+            timeoutMinutes: 30
 
     steps:
       - uses: actions/checkout@v4
