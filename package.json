@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "description": "Transportial desktop client",
   "main": "src/main.js",
+  "desktopName": "transportial.desktop",
   "scripts": {
     "start": "electron .",
     "dev": "electron . --url=http://localhost:3000",
@@ -83,7 +84,8 @@
         "entry": {
           "MimeType": "x-scheme-handler/transportial;"
         }
-      }
+      },
+      "syncDesktopName": true
     },
     "extraMetadata": {
       "main": "src/main.js"
@@ -106,7 +108,10 @@
     "transport",
     "desktop"
   ],
-  "author": "No Name B.V.",
+  "author": {
+    "name": "No Name B.V.",
+    "email": "developers@transportial.com"
+  },
   "license": "ISC",
   "devDependencies": {
     "electron": "^43.3.0",
