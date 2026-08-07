@@ -252,11 +252,15 @@ function attachMainWindowBehaviour(window) {
     window.hide();
   });
 
-  window.on('minimize', (event) => {
+  // Opt-in only, and deliberately no `preventDefault()`. On Windows the
+  // minimize event is not cancellable: preventing it does not stop the
+  // minimise, it just leaves the window minimised *and* hidden — which is a
+  // window that reappears from the tray but no longer takes mouse input.
+  // Hiding after the fact is the behaviour that actually works.
+  window.on('minimize', () => {
     if (!settingsStore.get('minimiseToTray') || !tray.exists()) return;
     if (process.platform === 'darwin') return;
 
-    event.preventDefault();
     window.hide();
   });
 

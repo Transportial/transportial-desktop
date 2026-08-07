@@ -16,7 +16,9 @@ const DEFAULT_SETTINGS = {
   customUrl: '',
 
   // window behaviour
-  minimiseToTray: true,
+  // Off by default: minimise is expected to put the window in the taskbar, not
+  // make it vanish. Only *closing* goes to the tray.
+  minimiseToTray: false,
   closeToTray: true,
   startMinimised: false,
   launchAtLogin: false,

@@ -84,3 +84,16 @@ describe('isValidAccelerator', () => {
     expect(isValidAccelerator(42)).toBe(false);
   });
 });
+
+describe('tray defaults', () => {
+  // Regression: minimise-to-tray shipped on by default, so minimising on
+  // Windows made the app vanish from the taskbar. Minimise belongs to the OS;
+  // only closing should hide to the tray.
+  it('does not minimise to the tray unless asked', () => {
+    expect(DEFAULT_SETTINGS.minimiseToTray).toBe(false);
+  });
+
+  it('still keeps running in the tray when the window is closed', () => {
+    expect(DEFAULT_SETTINGS.closeToTray).toBe(true);
+  });
+});

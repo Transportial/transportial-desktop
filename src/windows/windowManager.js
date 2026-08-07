@@ -202,9 +202,10 @@ function reloadAll() {
 function createSplash() {
   if (splashWindow && !splashWindow.isDestroyed()) return splashWindow;
 
-  // Transparent so the card's rounded corners read properly. Linux without a
-  // compositor draws transparency as black, so it keeps a solid background.
-  const isTransparent = process.platform !== 'linux';
+  // Transparent only on macOS. A transparent, always-on-top, frameless window
+  // on Windows is a known way to end up with an invisible surface that still
+  // swallows mouse input over its rectangle — not worth rounded corners.
+  const isTransparent = process.platform === 'darwin';
 
   splashWindow = new BrowserWindow({
     width: 440,
@@ -221,6 +222,11 @@ function createSplash() {
   });
 
   splashWindow.loadFile(LOADING_PAGE).catch(() => {});
+
+  // Hard backstop. The splash is always-on-top, so if anything ever stops
+  // `ready-to-show` from firing on the main window it would sit over the app
+  // forever. Nothing here is worth that risk.
+  setTimeout(closeSplash, 20000);
   splashWindow.once('ready-to-show', () => {
     if (splashWindow && !splashWindow.isDestroyed()) splashWindow.show();
   });
@@ -344,9 +350,14 @@ function focus(window) {
   const target = window || getMainWindow();
   if (!target || target.isDestroyed()) return null;
 
+  // Order matters on Windows: a window that was hidden *while* minimised needs
+  // the restore before the show, or it comes back in a state that paints but
+  // does not accept input.
   if (target.isMinimized()) target.restore();
   if (!target.isVisible()) target.show();
+  target.setEnabled(true);
   target.focus();
+  target.moveTop();
 
   return target;
 }
