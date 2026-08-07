@@ -1,6 +1,7 @@
 import Module from 'node:module';
 
-import * as electronMock from './mocks/electron.js';
+import * as electronMock from './mocks/electron.js'
+import * as electronUpdaterMock from './mocks/electron-updater.js';
 
 /**
  * The shell is CommonJS (Electron's preload cannot be anything else while
@@ -17,5 +18,8 @@ const originalLoad = Module._load;
 
 Module._load = function loadWithElectronMock(request, ...rest) {
   if (request === 'electron') return electronMock;
+  // electron-updater wires itself to Electron internals on import and cannot
+  // run outside a packaged app, so the update path needs a stand-in too.
+  if (request === 'electron-updater') return electronUpdaterMock;
   return originalLoad.call(this, request, ...rest);
 };

@@ -25,6 +25,7 @@ let interval = null;
 let checkInFlight = false;
 let downloadedVersion = null;
 let quittingForUpdate = false;
+let prepareForQuit = () => {};
 
 function status(payload) {
   windowManager.broadcast(EVENT.UPDATE_STATUS, payload);
@@ -161,12 +162,38 @@ async function check(options = {}) {
   }
 }
 
+/**
+ * Lets the shell tear down whatever would otherwise refuse to quit.
+ * @param {() => void} fn
+ */
+function setPrepareForQuit(fn) {
+  prepareForQuit = typeof fn === 'function' ? fn : () => {};
+}
+
 function install() {
   const instance = load();
   if (!instance || !downloadedVersion) return false;
 
   quittingForUpdate = true;
-  setImmediate(() => instance.quitAndInstall(false, true));
+
+  // `quitAndInstall` asks the app to quit and the installer then waits for the
+  // process to exit before replacing any files. Close-to-tray defeats both
+  // halves of that: the window's close handler calls preventDefault(), and the
+  // tray keeps the process alive after the last window goes. The update simply
+  // never applies, and the user is left looking at an app that said it would
+  // restart. Take both out first — this must happen before the quit, not in a
+  // `before-quit` handler, because by then a close may already been swallowed.
+  prepareForQuit();
+
+  setImmediate(() => {
+    instance.quitAndInstall(false, true);
+
+    // Last resort. If anything still holds the process open, the promise of a
+    // restart has to be kept regardless — a half-applied update is worse than
+    // an abrupt exit.
+    setTimeout(() => app.exit(0), 4000);
+  });
+
   return true;
 }
 
@@ -197,4 +224,12 @@ function stop() {
   interval = null;
 }
 
-module.exports = { CHECK_INTERVAL_MS, check, install, start, stop, isQuittingForUpdate };
+module.exports = {
+  CHECK_INTERVAL_MS,
+  check,
+  install,
+  start,
+  stop,
+  setPrepareForQuit,
+  isQuittingForUpdate,
+};

@@ -305,6 +305,14 @@ function bootstrap() {
   attachMainWindowBehaviour(mainWindow);
   pendingDeepLinkPath = null;
 
+  // Everything that deliberately keeps this app alive has to stand down when
+  // the user accepts an update. `isQuitting` is read by the window close
+  // handler, so setting it here is what stops close-to-tray swallowing the quit.
+  updater.setPrepareForQuit(() => {
+    isQuitting = true;
+    tray.destroy();
+  });
+
   power.start();
   shortcuts.apply();
   updater.start();
@@ -395,7 +403,7 @@ app.on('window-all-closed', () => {
   // macOS apps stay running with no windows; elsewhere the tray is the only
   // reason to keep a process alive.
   if (process.platform === 'darwin') return;
-  if (tray.exists() && settingsStore.get('closeToTray')) return;
+  if (!updater.isQuittingForUpdate() && tray.exists() && settingsStore.get('closeToTray')) return;
 
   app.quit();
 });
