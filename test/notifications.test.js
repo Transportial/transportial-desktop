@@ -90,3 +90,26 @@ describe('admit', () => {
     expect(result.recent).toEqual([]);
   });
 });
+
+describe('windows overlay badge', () => {
+  // Regression: the overlay was built from an SVG data URL. nativeImage decodes
+  // PNG/JPEG only, so it produced an empty image — a badge that never appeared
+  // and never raised an error. These files are what make it visible at all.
+  it('ships a pre-rendered PNG for every count it can display', () => {
+    const fs = require('fs')
+    const path = require('path')
+    const dir = path.join(__dirname, '..', 'resources', 'badges')
+
+    for (let n = 1; n <= 9; n += 1) {
+      expect(fs.existsSync(path.join(dir, `${n}.png`))).toBe(true)
+    }
+    expect(fs.existsSync(path.join(dir, '9plus.png'))).toBe(true)
+  })
+
+  it('renders real PNG data, not an empty image', () => {
+    const fs = require('fs')
+    const path = require('path')
+    const header = fs.readFileSync(path.join(__dirname, '..', 'resources', 'badges', '1.png')).subarray(1, 4)
+    expect(header.toString()).toBe('PNG')
+  })
+})

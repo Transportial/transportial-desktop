@@ -1,3 +1,5 @@
+const path = require('path');
+
 const { app, nativeImage } = require('electron');
 
 const logger = require('../util/logger');
@@ -18,6 +20,13 @@ const windowManager = require('../windows/windowManager');
 
 const MAXIMUM_DISPLAYED = 99;
 
+/**
+ * The Windows taskbar overlay is rendered at 16x16. Two digits are already at
+ * the edge of legible there and three are a smudge, so anything past nine
+ * becomes "9+" — the number stops being the point once it is "lots".
+ */
+const OVERLAY_MAXIMUM = 9;
+
 let overlayCache = new Map();
 let lastCount = 0;
 
@@ -36,24 +45,28 @@ function formatBadge(count) {
 }
 
 /**
- * Windows needs an actual image for the taskbar overlay.  Drawing it with a
- * data URL keeps it crisp at any DPI and avoids shipping 99 pre-rendered PNGs.
+ * Windows needs a real image for the taskbar overlay, and `nativeImage` decodes
+ * PNG and JPEG only — an SVG data URL silently produces an EMPTY image, which
+ * is a badge that never appears and never errors. So these are pre-rendered
+ * PNGs in resources/badges (regenerate with any 32x32 red circle + white digit).
+ *
+ * @param {number} count
+ * @returns {Electron.NativeImage|null} null when there is nothing to show
  */
-function overlayImage(label) {
+function overlayImage(count) {
+  if (count <= 0) return null;
+
+  const label = count > OVERLAY_MAXIMUM ? '9plus' : String(count);
   if (overlayCache.has(label)) return overlayCache.get(label);
 
-  const size = 32;
-  const fontSize = label.length > 2 ? 13 : 17;
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}">
-    <circle cx="16" cy="16" r="16" fill="#e5342b"/>
-    <text x="16" y="16" fill="#ffffff" font-family="Helvetica, Arial, sans-serif"
-      font-size="${fontSize}" font-weight="600" text-anchor="middle"
-      dominant-baseline="central">${label}</text>
-  </svg>`;
-
-  const image = nativeImage.createFromDataURL(
-    `data:image/svg+xml;base64,${Buffer.from(svg).toString('base64')}`
+  const image = nativeImage.createFromPath(
+    path.join(__dirname, '..', '..', 'resources', 'badges', `${label}.png`)
   );
+
+  if (image.isEmpty()) {
+    logger.warn('badge: overlay image missing or unreadable', label);
+    return null;
+  }
 
   overlayCache.set(label, image);
   return image;
@@ -79,10 +92,8 @@ function setCount(count) {
     if (process.platform === 'win32') {
       const window = windowManager.getMainWindow();
       if (window && !window.isDestroyed()) {
-        window.setOverlayIcon(
-          label ? overlayImage(label) : null,
-          label ? `${lastCount} unread` : ''
-        );
+        const overlay = enabled ? overlayImage(lastCount) : null;
+        window.setOverlayIcon(overlay, overlay ? `${lastCount} unread` : '');
       }
     }
   } catch (error) {

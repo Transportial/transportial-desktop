@@ -133,6 +133,15 @@ function showOfflinePage(window, failure) {
 function attachAppWebContentsBehaviour(window, stateKey) {
   const { webContents } = window;
 
+  // On Windows `flashFrame(true)` flashes the taskbar button until something
+  // stops it — it is a state, not a one-shot animation. Without this the button
+  // keeps hopping forever after the first notification, even once the user has
+  // read it. Focus is the moment the attention request has been answered.
+  window.on('focus', () => {
+    if (window.isDestroyed()) return;
+    window.flashFrame(false);
+  });
+
   // Chromium fires `did-finish-load` for its own error page as well, still
   // reporting the http URL that failed — so "the app loaded" cannot be inferred
   // from that event alone, and the retry backoff would reset on every failure.
