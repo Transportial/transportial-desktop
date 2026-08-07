@@ -5,6 +5,7 @@ const settings = require('../settings/store');
 const badge = require('../features/badge');
 const downloads = require('../features/downloads');
 const notifications = require('../features/notifications');
+const settingsGroups = require('../features/settingsGroups');
 const tray = require('../features/tray');
 const updater = require('../features/updater');
 const navigation = require('../security/navigation');
@@ -178,6 +179,16 @@ function register(context = {}) {
   handle(INVOKE.SETTINGS_GET, () => settings.getAll());
 
   handle(INVOKE.SETTINGS_SET, (payload) => settings.set(payload));
+
+  handle(INVOKE.SETTINGS_GROUPS_SET, (payload) => {
+    const { changed, settingsGroups: groups } = settingsGroups.set(payload);
+
+    // Only on a real change: the app republishes on every settings fetch, and
+    // rebuilding the menu closes one the user may have open.
+    if (changed && context.onSettingsGroupsChanged) context.onSettingsGroupsChanged();
+
+    return { ok: true, count: groups.length };
+  });
 
   handle(INVOKE.ENVIRONMENTS_LIST, () => ({
     current: windowManager.currentEnvironment(),

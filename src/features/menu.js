@@ -3,6 +3,7 @@ const { Menu, app, shell } = require('electron');
 const logger = require('../util/logger');
 const settings = require('../settings/store');
 const commands = require('./commands');
+const settingsGroups = require('./settingsGroups');
 const navigation = require('../security/navigation');
 const windowManager = require('../windows/windowManager');
 const { listEnvironments } = require('../config/environments');
@@ -27,6 +28,14 @@ const isMac = () => process.platform === 'darwin';
 
 /** Matches `isNavModifierPressed()` in the web app. */
 const navigationAccelerator = (key) => (isMac() ? `Control+${key}` : `Alt+${key}`);
+
+/**
+ * Matches `isSettingsGroupModifierPressed()` in the web app: the navigation
+ * modifier plus Shift. The plain navigation shortcuts all require Shift to be
+ * up, so the two sets cannot collide.
+ */
+const settingsGroupAccelerator = (key) =>
+  isMac() ? `Control+Shift+${key}` : `Alt+Shift+${key}`;
 
 const GO_ITEMS = [
   { label: 'Dashboard', path: '/dashboard', key: 'D' },
@@ -174,6 +183,36 @@ function goMenu() {
   };
 }
 
+/**
+ * The user's settings groups, each showing the key that switches to it — the
+ * menu is where those shortcuts become discoverable, and going through it also
+ * makes them work while the caret is in a form field, where the in-page handler
+ * deliberately bails out.
+ *
+ * Returns null when the app has not published any groups (not signed in yet, or
+ * a user who belongs to none), so the menu bar does not carry an empty item.
+ */
+function perspectiveMenu() {
+  const groups = settingsGroups.getAll();
+  if (!groups.length) return null;
+
+  const activeId = settingsGroups.getActiveId();
+
+  return {
+    label: 'Perspective',
+    submenu: groups.map((group) => ({
+      label: group.name,
+      // Radio rather than plain items: exactly one perspective is in effect,
+      // and the tick is the only place the shell shows which.
+      type: 'radio',
+      checked: group.id === activeId,
+      accelerator: group.shortcut ? settingsGroupAccelerator(group.shortcut) : undefined,
+      click: () =>
+        commands.send(commands.COMMANDS.SWITCH_SETTINGS_GROUP, { settingsGroupId: group.id }),
+    })),
+  };
+}
+
 function windowMenu() {
   return {
     label: 'Window',
@@ -243,12 +282,16 @@ function applicationMenu(handlers) {
  * @param {{onSwitchEnvironment: (id: string) => void, onCheckForUpdates: () => void}} handlers
  */
 function build(handlers) {
+  const perspective = perspectiveMenu();
+
   const template = [
     ...(isMac() ? [applicationMenu(handlers)] : []),
     fileMenu(),
     editMenu(),
     viewMenu(),
     goMenu(),
+    // Omitted entirely when the app has published no groups.
+    ...(perspective ? [perspective] : []),
     windowMenu(),
     ...(isMac()
       ? []
@@ -284,4 +327,11 @@ function apply(handlers = {}) {
   }
 }
 
-module.exports = { GO_ITEMS, navigationAccelerator, build, apply };
+module.exports = {
+  GO_ITEMS,
+  navigationAccelerator,
+  settingsGroupAccelerator,
+  perspectiveMenu,
+  build,
+  apply,
+};

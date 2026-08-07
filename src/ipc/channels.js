@@ -23,6 +23,7 @@ const INVOKE = {
   OPEN_PATH: 'desktop:shell:open-path',
   SETTINGS_GET: 'desktop:settings:get',
   SETTINGS_SET: 'desktop:settings:set',
+  SETTINGS_GROUPS_SET: 'desktop:settingsGroups:set',
   ENVIRONMENTS_LIST: 'desktop:environment:list',
   ENVIRONMENT_SWITCH: 'desktop:environment:switch',
   UPDATE_CHECK: 'desktop:update:check',

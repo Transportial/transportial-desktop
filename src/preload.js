@@ -27,6 +27,7 @@ const INVOKE = {
   OPEN_PATH: 'desktop:shell:open-path',
   SETTINGS_GET: 'desktop:settings:get',
   SETTINGS_SET: 'desktop:settings:set',
+  SETTINGS_GROUPS_SET: 'desktop:settingsGroups:set',
   ENVIRONMENTS_LIST: 'desktop:environment:list',
   ENVIRONMENT_SWITCH: 'desktop:environment:switch',
   UPDATE_CHECK: 'desktop:update:check',
@@ -131,6 +132,11 @@ const api = {
   settings: {
     get: () => ipcRenderer.invoke(INVOKE.SETTINGS_GET),
     set: (patch) => ipcRenderer.invoke(INVOKE.SETTINGS_SET, patch),
+  },
+  // The app tells the shell which perspectives to offer in its menu; the shell
+  // has no session, so it cannot know them any other way.
+  settingsGroups: {
+    set: (payload) => ipcRenderer.invoke(INVOKE.SETTINGS_GROUPS_SET, payload),
   },
   environments: {
     list: () => ipcRenderer.invoke(INVOKE.ENVIRONMENTS_LIST),

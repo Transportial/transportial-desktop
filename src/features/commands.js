@@ -14,6 +14,7 @@ const COMMANDS = {
   FOCUS_SEARCH: 'focus-search',
   OPEN_SHORTCUTS: 'open-shortcuts',
   POPOUT_CURRENT: 'popout-current',
+  SWITCH_SETTINGS_GROUP: 'switch-settings-group',
 };
 
 /**

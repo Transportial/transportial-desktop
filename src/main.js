@@ -14,6 +14,7 @@ const contextMenu = require('./features/contextMenu');
 const downloads = require('./features/downloads');
 const menu = require('./features/menu');
 const power = require('./features/power');
+const settingsGroups = require('./features/settingsGroups');
 const shortcuts = require('./features/shortcuts');
 const tray = require('./features/tray');
 const updater = require('./features/updater');
@@ -104,6 +105,11 @@ async function switchEnvironment(payload = {}) {
 
   windowManager.setEnvironmentOverride(null);
   windowManager.reloadAll();
+
+  // The perspectives belong to the session we are leaving; a different tenant
+  // has different groups, and the reloaded app republishes its own.
+  settingsGroups.clear();
+
   menu.apply(menuHandlers());
   tray.refresh();
 
@@ -281,6 +287,9 @@ function bootstrap() {
   ipcHandlers.register({
     onSwitchEnvironment: switchEnvironment,
     onChooseEnvironment: chooseEnvironmentFromDialog,
+    // Electron menus are immutable once set, so a new set of perspectives means
+    // rebuilding the whole menu bar.
+    onSettingsGroupsChanged: () => menu.apply(menuHandlers()),
   });
 
   menu.apply(menuHandlers());
