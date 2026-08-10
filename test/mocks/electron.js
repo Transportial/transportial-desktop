@@ -55,12 +55,42 @@ export const nativeTheme = { shouldUseDarkColors: false };
 
 export const screen = { getAllDisplays: () => [{ workArea: { x: 0, y: 0, width: 1680, height: 1050 } }] };
 
+let nextWindowId = 1;
+
 export const BrowserWindow = Object.assign(
   vi.fn(function BrowserWindowMock() {
-    this.id = 1;
-    this.webContents = { send: vi.fn(), on: vi.fn() };
-    this.isDestroyed = () => false;
+    this.id = nextWindowId;
+    nextWindowId += 1;
+
+    this.webContents = { send: vi.fn(), on: vi.fn(), getURL: vi.fn(() => '') };
+    this.destroyed = false;
+    this.visible = false;
+    this.minimised = false;
+    this.enabled = true;
+
+    this.isDestroyed = () => this.destroyed;
     this.isFocused = () => false;
+    this.isVisible = () => this.visible;
+    this.isMinimized = () => this.minimised;
+    this.show = vi.fn(() => {
+      this.visible = true;
+    });
+    this.hide = vi.fn(() => {
+      this.visible = false;
+    });
+    this.restore = vi.fn(() => {
+      this.minimised = false;
+    });
+    this.minimize = vi.fn(() => {
+      this.minimised = true;
+    });
+    this.focus = vi.fn();
+    this.moveTop = vi.fn();
+    this.setEnabled = vi.fn((value) => {
+      this.enabled = value;
+    });
+    this.flashFrame = vi.fn();
+    this.setOverlayIcon = vi.fn();
     this.on = vi.fn();
     this.once = vi.fn();
     this.loadURL = vi.fn(() => Promise.resolve());

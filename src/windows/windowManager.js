@@ -9,6 +9,7 @@ const { resolveEnvironment } = require('../config/environments');
 const { toAbsoluteUrl } = require('../util/deepLinkUrl');
 const { EVENT } = require('../ipc/channels');
 const chrome = require('./chrome');
+const dialogs = require('./dialogs');
 const windowState = require('./windowState');
 
 /**
@@ -20,6 +21,27 @@ const windowState = require('./windowState');
 
 const OFFLINE_PAGE = path.join(__dirname, 'pages', 'offline.html');
 const LOADING_PAGE = path.join(__dirname, 'pages', 'loading.html');
+
+/**
+ * A renderer that dies while loading comes straight back and dies again — an
+ * out-of-memory planboard, a GPU driver that takes the process with it. Past
+ * this many deaths inside the window, reloading is a loop the user only ever
+ * sees as a window that never paints.
+ */
+const CRASH_WINDOW_MS = 60 * 1000;
+const MAXIMUM_CRASHES = 3;
+
+/**
+ * A renderer that stops answering for a second or two is a garbage collection
+ * or a large planboard render; interrupting that with a dialog is worse than
+ * waiting. Only a hang that outlives the grace period is worth surfacing — by
+ * then Windows has already put "(Not Responding)" in the title bar and the user
+ * is looking for a way out.
+ */
+const UNRESPONSIVE_GRACE_MS = 10 * 1000;
+
+/** Ctrl+scroll fires `zoom-changed` many times a second; the save is a disk write. */
+const ZOOM_SAVE_DEBOUNCE_MS = 500;
 
 /** @type {Map<number, {kind: string, stateKey: string, path: string}>} */
 const registry = new Map();
@@ -106,6 +128,38 @@ function sendTo(window, channel, payload) {
 const consecutiveFailures = new Map();
 
 /**
+ * Renderer death times per window, for the crash-loop guard.
+ * @type {Map<number, number[]>}
+ */
+const rendererCrashes = new Map();
+
+/**
+ * Pure: which of these crashes still count, given the sliding window.
+ *
+ * @param {number[]} timestamps
+ * @param {number} now
+ * @returns {number[]}
+ */
+function recentCrashes(timestamps, now) {
+  return timestamps.filter((time) => now - time < CRASH_WINDOW_MS);
+}
+
+function safeUrl(webContents) {
+  try {
+    return webContents.getURL();
+  } catch (_error) {
+    return '';
+  }
+}
+
+/** Everything keyed by a window id has to go when the window does. */
+function forgetWindow(windowId) {
+  consecutiveFailures.delete(windowId);
+  rendererCrashes.delete(windowId);
+  dialogs.forget(windowId);
+}
+
+/**
  * Load failures are the normal case on a laptop that just left the depot's
  * wifi, so they get a real page with a retry button rather than Chromium's
  * default error text.
@@ -169,18 +223,64 @@ function attachAppWebContentsBehaviour(window, stateKey) {
   webContents.on('render-process-gone', (event, details) => {
     logger.error('windowManager: renderer gone', details.reason);
     if (details.reason === 'clean-exit') return;
+
+    const now = Date.now();
+    const crashes = [...recentCrashes(rendererCrashes.get(window.id) || [], now), now];
+    rendererCrashes.set(window.id, crashes);
+
+    // Reloading into a renderer that dies on load is an invisible loop: the
+    // window never paints, the log fills, and the app is indistinguishable from
+    // hung. Stop, and hand the user a page with a button on it — the offline
+    // page already backs its own retries off.
+    if (crashes.length > MAXIMUM_CRASHES) {
+      logger.error('windowManager: renderer died', crashes.length, 'times, not reloading');
+      showOfflinePage(window, {
+        errorCode: '',
+        errorDescription: `The window stopped unexpectedly (${details.reason})`,
+        // Reading anything off a webContents whose process just died is the one
+        // place a throw would leave the window dead with no page on it.
+        validatedURL: safeUrl(webContents),
+      });
+      return;
+    }
+
     reload(window);
   });
 
+  // A hang is the freeze the user actually reports. Electron tells us about it;
+  // logging alone leaves them with a dead window and no way back in.
+  const hang = { timer: null, prompting: false };
+
   webContents.on('unresponsive', () => {
     logger.warn('windowManager: window unresponsive', stateKey);
+    if (hang.timer || hang.prompting) return;
+
+    hang.timer = setTimeout(() => {
+      hang.timer = null;
+      if (window.isDestroyed()) return;
+
+      hang.prompting = true;
+      promptUnresponsive(window)
+        .catch((error) => logger.error('windowManager: unresponsive prompt failed', error))
+        .finally(() => {
+          hang.prompting = false;
+        });
+    }, UNRESPONSIVE_GRACE_MS);
+  });
+
+  webContents.on('responsive', () => {
+    logger.info('windowManager: window responsive again', stateKey);
+    clearTimeout(hang.timer);
+    hang.timer = null;
   });
 
   // Restore this window kind's zoom level once the app is on screen.
   webContents.on('did-finish-load', () => {
-    // The app came back; the next outage starts its backoff from scratch.
+    // The app came back; the next outage starts its backoff from scratch, and
+    // whatever killed the renderer before evidently did not kill this load.
     if (!currentLoadFailed && webContents.getURL().startsWith('http')) {
       consecutiveFailures.delete(window.id);
+      rendererCrashes.delete(window.id);
     }
 
     const stored = windowState.get(stateKey);
@@ -189,10 +289,47 @@ function attachAppWebContentsBehaviour(window, stateKey) {
     }
   });
 
+  // Debounced, because every save is a synchronous write-and-rename in AppData
+  // and Ctrl+scroll fires this on every wheel tick. On Windows, with a
+  // real-time virus scanner watching that directory, a burst of them stalls the
+  // main process — and the main process is what dispatches input to *every*
+  // window, so one zoom gesture freezes the whole app.
+  let zoomTimer = null;
+
   webContents.on('zoom-changed', () => {
-    const stored = windowState.get(stateKey) || {};
-    windowState.save(stateKey, { ...stored, zoomLevel: webContents.getZoomLevel() });
+    clearTimeout(zoomTimer);
+    zoomTimer = setTimeout(() => {
+      if (window.isDestroyed()) return;
+
+      const stored = windowState.get(stateKey) || {};
+      windowState.save(stateKey, { ...stored, zoomLevel: webContents.getZoomLevel() });
+    }, ZOOM_SAVE_DEBOUNCE_MS);
   });
+
+  window.on('closed', () => {
+    clearTimeout(hang.timer);
+    clearTimeout(zoomTimer);
+  });
+}
+
+/**
+ * Offers a way out of a hung window.  Goes through `dialogs` so the window is
+ * on screen before it is made modal — a prompt about a window the user cannot
+ * see is the freeze, not the cure.
+ */
+async function promptUnresponsive(window) {
+  const { response } = await dialogs.showMessageBox(window, {
+    type: 'warning',
+    buttons: ['Reload this window', 'Keep waiting'],
+    defaultId: 0,
+    cancelId: 1,
+    title: 'Transportial is not responding',
+    message: 'This window has stopped responding.',
+    detail:
+      'Reloading returns to the same screen. Anything typed into an open form is lost.',
+  });
+
+  if (response === 0 && !window.isDestroyed()) reload(window);
 }
 
 function reload(window) {
@@ -289,6 +426,7 @@ function createMainWindow(options = {}) {
 
   window.on('closed', () => {
     registry.delete(window.id);
+    forgetWindow(window.id);
     mainWindowId = null;
   });
 
@@ -348,7 +486,10 @@ function createPopoutWindow(options = {}) {
   windowState.track(window, stateKey);
 
   window.once('ready-to-show', () => window.show());
-  window.on('closed', () => registry.delete(window.id));
+  window.on('closed', () => {
+    registry.delete(window.id);
+    forgetWindow(window.id);
+  });
 
   window.loadURL(targetUrl).catch((error) => logLoadFailure('popout load failed', error));
 
@@ -364,6 +505,18 @@ function focus(window) {
   // does not accept input.
   if (target.isMinimized()) target.restore();
   if (!target.isVisible()) target.show();
+
+  // A window answering a dialog is disabled by the OS on purpose, and the
+  // dialog sits above it. Re-enabling it and raising it over its own dialog is
+  // how a tray click turns into an app that will not take input: the dialog
+  // still owns the keyboard, but is now behind the window that spawned it —
+  // invisible, unanswerable, and indistinguishable from a freeze. Leave the
+  // dialog in front; answering it gives the window back.
+  if (dialogs.hasOpenModal(target)) {
+    target.focus();
+    return target;
+  }
+
   target.setEnabled(true);
   target.focus();
   target.moveTop();
@@ -417,6 +570,10 @@ function closeAll() {
 module.exports = {
   OFFLINE_PAGE,
   LOADING_PAGE,
+  CRASH_WINDOW_MS,
+  MAXIMUM_CRASHES,
+  UNRESPONSIVE_GRACE_MS,
+  recentCrashes,
   effectiveSettings,
   currentEnvironment,
   setEnvironmentOverride,

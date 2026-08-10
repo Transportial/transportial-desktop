@@ -48,3 +48,25 @@ describe('installing an update', () => {
     expect(updater.isQuittingForUpdate()).toBe(true)
   })
 })
+
+describe('the update-ready prompt', () => {
+  beforeEach(() => {
+    reset()
+    electron.app.isPackaged = true
+    electron.dialog.showMessageBox.mockReset()
+    electron.dialog.showMessageBox.mockResolvedValue({ response: 1 })
+  })
+
+  it('asks once, however often the download reports itself finished', async () => {
+    // A second prompt queued behind the first is the freeze by another route:
+    // the user answers the one they can see and the window stays disabled by
+    // the one they cannot.
+    await updater.check({ silent: true })
+
+    emit('update-downloaded', { version: '1.0.1' })
+    emit('update-downloaded', { version: '1.0.1' })
+    await new Promise((resolve) => setImmediate(resolve))
+
+    expect(electron.dialog.showMessageBox).toHaveBeenCalledTimes(1)
+  })
+})

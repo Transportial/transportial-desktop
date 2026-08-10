@@ -1,7 +1,8 @@
-const { app, dialog } = require('electron');
+const { app } = require('electron');
 
 const logger = require('../util/logger');
 const settings = require('../settings/store');
+const dialogs = require('../windows/dialogs');
 const windowManager = require('../windows/windowManager');
 const { EVENT } = require('../ipc/channels');
 
@@ -25,6 +26,7 @@ let interval = null;
 let checkInFlight = false;
 let downloadedVersion = null;
 let quittingForUpdate = false;
+let promptOpen = false;
 let prepareForQuit = () => {};
 
 function status(payload) {
@@ -86,23 +88,35 @@ function load() {
   return updater;
 }
 
+/**
+ * The download finishes on its own schedule — hours after the planner closed
+ * the window to the tray, typically.  `dialogs` puts the window back on screen
+ * before it attaches anything modal to it: a prompt owned by a window that is
+ * not visible disables that window, so the next tray click restores an app that
+ * paints and then ignores every click.
+ *
+ * Guarded because `update-downloaded` can fire again for the same build, and a
+ * second prompt behind the first is the same freeze by another route.
+ */
 async function promptToInstall(version) {
-  const window = windowManager.getMainWindow();
-  const options = {
-    type: 'info',
-    buttons: ['Restart now', 'Later'],
-    defaultId: 0,
-    cancelId: 1,
-    title: 'Update ready',
-    message: `Transportial ${version} is ready to install.`,
-    detail: 'The app will restart. Anything unsaved in an open form will be lost.',
-  };
+  if (promptOpen) return;
+  promptOpen = true;
 
-  const result = window
-    ? await dialog.showMessageBox(window, options)
-    : await dialog.showMessageBox(options);
+  try {
+    const result = await dialogs.showMessageBox(windowManager.getMainWindow(), {
+      type: 'info',
+      buttons: ['Restart now', 'Later'],
+      defaultId: 0,
+      cancelId: 1,
+      title: 'Update ready',
+      message: `Transportial ${version} is ready to install.`,
+      detail: 'The app will restart. Anything unsaved in an open form will be lost.',
+    });
 
-  if (result.response === 0) install();
+    if (result.response === 0) install();
+  } finally {
+    promptOpen = false;
+  }
 }
 
 /**
@@ -136,7 +150,7 @@ async function check(options = {}) {
 
     const version = result?.updateInfo?.version;
     if (!options.silent && version === app.getVersion()) {
-      dialog.showMessageBox({
+      dialogs.showMessageBox(windowManager.getMainWindow(), {
         type: 'info',
         title: 'No updates',
         message: 'Transportial is up to date.',
@@ -150,7 +164,7 @@ async function check(options = {}) {
     logger.error('updater: check failed', error);
 
     if (!options.silent) {
-      dialog.showMessageBox({
+      dialogs.showMessageBox(windowManager.getMainWindow(), {
         type: 'error',
         title: 'Update check failed',
         message: 'Could not check for updates.',

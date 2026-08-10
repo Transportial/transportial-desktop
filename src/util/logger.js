@@ -14,6 +14,7 @@ const LEVELS = ['debug', 'info', 'warn', 'error'];
 
 let logFile = null;
 let minLevel = 'info';
+let isPackaged = false;
 
 function timestamp() {
   return new Date().toISOString();
@@ -46,13 +47,29 @@ function rotateIfNeeded() {
   }
 }
 
+/**
+ * Packaged on Windows the app is a GUI subsystem binary with no console, and
+ * whatever launched it may hold the other end of an stderr pipe without ever
+ * reading it. Pipe writes are synchronous on Windows, so once that pipe's
+ * buffer fills, this call blocks the main process — permanently, and with it
+ * every window. The file log is the one that matters in the field; the mirror
+ * to stderr is a development convenience and never worth hanging for.
+ */
+function mirrorToStderr(line) {
+  try {
+    process.stderr.write(line);
+  } catch (_e) {
+    // no console, a closed pipe, a full pipe — none of it is worth an app.
+  }
+}
+
 function write(level, args) {
   if (LEVELS.indexOf(level) < LEVELS.indexOf(minLevel)) return;
 
   const line = format(level, args);
 
-  if (level === 'error' || level === 'warn' || !logFile) {
-    process.stderr.write(line);
+  if (!logFile || ((level === 'error' || level === 'warn') && !isPackaged)) {
+    mirrorToStderr(line);
   }
 
   if (!logFile) return;
@@ -67,9 +84,11 @@ function write(level, args) {
 
 /**
  * @param {string} userDataPath `app.getPath('userData')`
- * @param {{level?: string}} [options]
+ * @param {{level?: string, isPackaged?: boolean}} [options]
  */
 function init(userDataPath, options = {}) {
+  isPackaged = options.isPackaged === true;
+
   try {
     const dir = path.join(userDataPath, 'logs');
     fs.mkdirSync(dir, { recursive: true });

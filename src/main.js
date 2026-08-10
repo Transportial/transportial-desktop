@@ -1,12 +1,13 @@
 const fs = require('fs');
 const path = require('path');
 
-const { app, dialog, nativeImage, session } = require('electron');
+const { app, nativeImage, session } = require('electron');
 
 const logger = require('./util/logger');
 const settingsStore = require('./settings/store');
 const windowState = require('./windows/windowState');
 const windowManager = require('./windows/windowManager');
+const dialogs = require('./windows/dialogs');
 const chrome = require('./windows/chrome');
 const permissions = require('./security/permissions');
 const badge = require('./features/badge');
@@ -86,7 +87,7 @@ async function switchEnvironment(payload = {}) {
   if (!target) return { error: 'unknown-environment' };
   if (target.url === windowManager.currentEnvironment().url) return { ok: true, unchanged: true };
 
-  const { response } = await dialog.showMessageBox({
+  const { response } = await dialogs.showMessageBox(windowManager.getMainWindow(), {
     type: 'question',
     buttons: ['Switch and reload', 'Cancel'],
     defaultId: 0,
@@ -123,7 +124,7 @@ async function chooseEnvironmentFromDialog() {
     includeDevelopment: true,
   });
 
-  const { response } = await dialog.showMessageBox({
+  const { response } = await dialogs.showMessageBox(windowManager.getMainWindow(), {
     type: 'question',
     title: 'Choose environment',
     message: 'Which environment should the app connect to?',
@@ -184,7 +185,7 @@ function applySettingsSideEffects(current, changedKeys) {
   }
 
   if (changedKeys.includes('hardwareAccelerationEnabled')) {
-    dialog.showMessageBox({
+    dialogs.showMessageBox(windowManager.getMainWindow(), {
       type: 'info',
       title: 'Restart required',
       message: 'Hardware acceleration changes take effect after restarting the app.',
@@ -274,7 +275,7 @@ function attachMainWindowBehaviour(window) {
 }
 
 function bootstrap() {
-  logger.init(app.getPath('userData'));
+  logger.init(app.getPath('userData'), { isPackaged: app.isPackaged });
   const currentSettings = settingsStore.init(app.getPath('userData'));
   windowState.init(app.getPath('userData'));
 
