@@ -108,6 +108,65 @@ describe('dialogs.showMessageBox', () => {
     expect(electron.dialog.showMessageBox).toHaveBeenCalledTimes(2);
   });
 
+  it('withdraws a dialog whose owner window is destroyed, keeping the queue alive', async () => {
+    const window = makeWindow();
+
+    electron.dialog.showMessageBox.mockImplementation(
+      (owner, options) =>
+        new Promise((resolve) => {
+          options.signal?.addEventListener(
+            'abort',
+            () => resolve({ response: options.cancelId ?? 1 }),
+            { once: true }
+          );
+        })
+    );
+
+    const pending = dialogs.showMessageBox(window, { message: 'Update ready', cancelId: 1 });
+    await Promise.resolve();
+
+    // The window goes away with the dialog still up. Without the abort, this
+    // promise never settles and every dialog queued after it waits forever.
+    const closed = window.once.mock.calls.find((call) => call[0] === 'closed')[1];
+    window.destroyed = true;
+    closed();
+
+    await expect(pending).resolves.toEqual({ response: 1 });
+
+    electron.dialog.showMessageBox.mockResolvedValue({ response: 0 });
+    await expect(dialogs.showMessageBox(makeWindow(), { message: 'next' })).resolves.toEqual({
+      response: 0,
+    });
+  });
+
+  it("answers with cancelId when the caller's signal aborts", async () => {
+    const window = makeWindow();
+
+    electron.dialog.showMessageBox.mockImplementation(
+      (owner, options) =>
+        new Promise((resolve) => {
+          options.signal?.addEventListener(
+            'abort',
+            () => resolve({ response: options.cancelId ?? 1 }),
+            { once: true }
+          );
+        })
+    );
+
+    const controller = new AbortController();
+    const pending = dialogs.showMessageBox(window, {
+      message: 'Transportial is not responding',
+      cancelId: 1,
+      signal: controller.signal,
+    });
+    await Promise.resolve();
+
+    controller.abort();
+
+    await expect(pending).resolves.toEqual({ response: 1 });
+    expect(dialogs.hasOpenModal(window)).toBe(false);
+  });
+
   it('does not wedge the queue when a dialog rejects', async () => {
     const window = makeWindow();
 

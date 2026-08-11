@@ -12,6 +12,7 @@ const chrome = require('./windows/chrome');
 const permissions = require('./security/permissions');
 const badge = require('./features/badge');
 const contextMenu = require('./features/contextMenu');
+const diagnostics = require('./features/diagnostics');
 const downloads = require('./features/downloads');
 const menu = require('./features/menu');
 const power = require('./features/power');
@@ -326,6 +327,7 @@ function bootstrap() {
   power.start();
   shortcuts.apply();
   updater.start();
+  diagnostics.start();
 }
 
 // --- lifecycle ---------------------------------------------------------------
@@ -423,6 +425,7 @@ app.on('before-quit', () => {
   shortcuts.unregisterAll();
   power.stop();
   updater.stop();
+  diagnostics.stop();
 });
 
 app.on('will-quit', () => {

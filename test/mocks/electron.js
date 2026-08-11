@@ -35,6 +35,7 @@ export const app = {
   getPath: () => '/tmp/transportial-desktop-test',
   isPackaged: false,
   setBadgeCount: vi.fn(() => true),
+  getAppMetrics: vi.fn(() => []),
   dock: { setBadge: vi.fn(), bounce: vi.fn() },
   quit: vi.fn(),
   name: 'Transportial OTMS',
@@ -62,7 +63,16 @@ export const BrowserWindow = Object.assign(
     this.id = nextWindowId;
     nextWindowId += 1;
 
-    this.webContents = { send: vi.fn(), on: vi.fn(), getURL: vi.fn(() => '') };
+    this.webContents = {
+      send: vi.fn(),
+      on: vi.fn(),
+      getURL: vi.fn(() => ''),
+      getZoomLevel: vi.fn(() => 0),
+      setZoomLevel: vi.fn(),
+      setWindowOpenHandler: vi.fn(),
+      forcefullyCrashRenderer: vi.fn(),
+      print: vi.fn(),
+    };
     this.destroyed = false;
     this.visible = false;
     this.minimised = false;
@@ -93,6 +103,7 @@ export const BrowserWindow = Object.assign(
     this.setOverlayIcon = vi.fn();
     this.on = vi.fn();
     this.once = vi.fn();
+    this.removeListener = vi.fn();
     this.loadURL = vi.fn(() => Promise.resolve());
     this.loadFile = vi.fn(() => Promise.resolve());
   }),

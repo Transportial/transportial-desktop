@@ -1,6 +1,6 @@
 import { createRequire } from 'node:module';
 
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import electron, { BrowserWindow } from 'electron';
 
@@ -66,6 +66,105 @@ describe('focus() while a dialog is open', () => {
     expect(window.show).toHaveBeenCalled();
     expect(window.setEnabled).toHaveBeenCalledWith(true);
     expect(window.moveTop).toHaveBeenCalled();
+  });
+});
+
+describe('the unresponsive prompt', () => {
+  /**
+   * Drives the real `attachAppWebContentsBehaviour` wiring by creating a
+   * pop-out and firing the recorded webContents listeners by hand.
+   */
+  function attachedWindow({ visible = true } = {}) {
+    const window = windowManager.createPopoutWindow({ path: '/planboard' });
+    window.visible = visible;
+
+    const fire = (eventName, ...args) => {
+      const call = window.webContents.on.mock.calls.find((entry) => entry[0] === eventName);
+      call[1](...args);
+    };
+
+    return { window, fire };
+  }
+
+  /** A dialog that stays open until answered, and honours the abort signal. */
+  function deferredSignalAwareDialog() {
+    let answer;
+    electron.dialog.showMessageBox.mockImplementation(
+      (owner, options) =>
+        new Promise((resolve) => {
+          options.signal?.addEventListener(
+            'abort',
+            () => resolve({ response: options.cancelId ?? 1 }),
+            { once: true }
+          );
+          answer = (response) => resolve({ response });
+        })
+    );
+    return (response) => answer(response);
+  }
+
+  beforeEach(() => {
+    vi.useFakeTimers();
+    electron.dialog.showMessageBox.mockReset();
+  });
+
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('recovers a hidden window silently instead of revealing a frozen surface', () => {
+    const { window, fire } = attachedWindow({ visible: false });
+
+    fire('unresponsive');
+    vi.advanceTimersByTime(windowManager.UNRESPONSIVE_GRACE_MS);
+
+    expect(window.webContents.forcefullyCrashRenderer).toHaveBeenCalled();
+    expect(electron.dialog.showMessageBox).not.toHaveBeenCalled();
+    expect(window.show).not.toHaveBeenCalled();
+  });
+
+  it('never prompts for a stall that recovers within the grace period', () => {
+    const { window, fire } = attachedWindow();
+
+    fire('unresponsive');
+    vi.advanceTimersByTime(windowManager.UNRESPONSIVE_GRACE_MS / 2);
+    fire('responsive');
+    vi.advanceTimersByTime(windowManager.UNRESPONSIVE_GRACE_MS);
+
+    expect(electron.dialog.showMessageBox).not.toHaveBeenCalled();
+    expect(window.webContents.forcefullyCrashRenderer).not.toHaveBeenCalled();
+  });
+
+  it('withdraws the prompt when the renderer comes back on its own', async () => {
+    // A "not responding" box left over a window that is responding again is
+    // itself the freeze: still modal, still disabling the window.
+    const { window, fire } = attachedWindow();
+    deferredSignalAwareDialog();
+
+    fire('unresponsive');
+    await vi.advanceTimersByTimeAsync(windowManager.UNRESPONSIVE_GRACE_MS);
+    expect(electron.dialog.showMessageBox).toHaveBeenCalledTimes(1);
+
+    fire('responsive');
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(window.webContents.forcefullyCrashRenderer).not.toHaveBeenCalled();
+  });
+
+  it('kills the hung renderer on "Reload" — loadURL cannot recover a stuck one', async () => {
+    const { window, fire } = attachedWindow();
+    const answer = deferredSignalAwareDialog();
+
+    fire('unresponsive');
+    await vi.advanceTimersByTimeAsync(windowManager.UNRESPONSIVE_GRACE_MS);
+
+    answer(0);
+    await vi.advanceTimersByTimeAsync(0);
+
+    expect(window.webContents.forcefullyCrashRenderer).toHaveBeenCalled();
+    // Only the initial pop-out load — the recovery goes through the renderer
+    // kill, whose render-process-gone handler does the reload.
+    expect(window.loadURL).toHaveBeenCalledTimes(1);
   });
 });
 

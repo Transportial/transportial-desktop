@@ -70,7 +70,8 @@ function track(windowId, delta) {
 /**
  * @param {import('electron').BrowserWindow|null} window owner, or null for a
  *   parentless dialog
- * @param {Electron.MessageBoxOptions} options
+ * @param {Electron.MessageBoxOptions} options `signal` (AbortSignal) withdraws
+ *   the dialog; it then resolves with `cancelId`
  * @returns {Promise<Electron.MessageBoxReturnValue>}
  */
 function showMessageBox(window, options) {
@@ -78,11 +79,24 @@ function showMessageBox(window, options) {
     const owner = revealOwner(window);
     if (!owner) return dialog.showMessageBox(options);
 
+    // The dialog must never outlive its owner: a box parented to a destroyed
+    // window may never resolve, and everything queued behind it — every future
+    // dialog in the app — would silently wait forever.
+    const controller = new AbortController();
+    const abort = () => controller.abort();
+
+    if (options.signal) {
+      if (options.signal.aborted) abort();
+      else options.signal.addEventListener('abort', abort, { once: true });
+    }
+
+    owner.once('closed', abort);
     track(owner.id, 1);
     try {
-      return await dialog.showMessageBox(owner, options);
+      return await dialog.showMessageBox(owner, { ...options, signal: controller.signal });
     } finally {
       track(owner.id, -1);
+      owner.removeListener('closed', abort);
     }
   };
 

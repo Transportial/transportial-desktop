@@ -249,7 +249,7 @@ function attachAppWebContentsBehaviour(window, stateKey) {
 
   // A hang is the freeze the user actually reports. Electron tells us about it;
   // logging alone leaves them with a dead window and no way back in.
-  const hang = { timer: null, prompting: false };
+  const hang = { timer: null, prompting: false, abort: null };
 
   webContents.on('unresponsive', () => {
     logger.warn('windowManager: window unresponsive', stateKey);
@@ -259,11 +259,22 @@ function attachAppWebContentsBehaviour(window, stateKey) {
       hang.timer = null;
       if (window.isDestroyed()) return;
 
+      // A hidden window is hung for nobody. Pulling it on screen to ask about
+      // it interrupts whatever the user is actually doing with a frozen surface
+      // and a question they never asked for — recover it where it is instead.
+      if (!window.isVisible() || window.isMinimized()) {
+        logger.warn('windowManager: hidden window hung, recovering silently', stateKey);
+        webContents.forcefullyCrashRenderer();
+        return;
+      }
+
       hang.prompting = true;
-      promptUnresponsive(window)
+      hang.abort = new AbortController();
+      promptUnresponsive(window, hang.abort.signal)
         .catch((error) => logger.error('windowManager: unresponsive prompt failed', error))
         .finally(() => {
           hang.prompting = false;
+          hang.abort = null;
         });
     }, UNRESPONSIVE_GRACE_MS);
   });
@@ -272,6 +283,11 @@ function attachAppWebContentsBehaviour(window, stateKey) {
     logger.info('windowManager: window responsive again', stateKey);
     clearTimeout(hang.timer);
     hang.timer = null;
+
+    // Recovered while the prompt is up. Withdraw it: a "not responding" box
+    // over a window that is responding again — still modal, still disabling
+    // the window — is itself the freeze it claims to report.
+    hang.abort?.abort();
   });
 
   // Restore this window kind's zoom level once the app is on screen.
@@ -315,21 +331,35 @@ function attachAppWebContentsBehaviour(window, stateKey) {
 /**
  * Offers a way out of a hung window.  Goes through `dialogs` so the window is
  * on screen before it is made modal — a prompt about a window the user cannot
- * see is the freeze, not the cure.
+ * see is the freeze, not the cure.  `signal` lets the caller withdraw the
+ * prompt when the renderer comes back on its own; aborting answers it with
+ * `cancelId`, i.e. "keep waiting".
  */
-async function promptUnresponsive(window) {
+async function promptUnresponsive(window, signal) {
   const { response } = await dialogs.showMessageBox(window, {
     type: 'warning',
     buttons: ['Reload this window', 'Keep waiting'],
-    defaultId: 0,
+    // "Keep waiting" is the Enter target. The dialog appears unannounced and
+    // takes focus, so the default must be the harmless answer — a planner
+    // mid-keystroke was otherwise one Enter away from a full reload that
+    // throws their work away.
+    defaultId: 1,
     cancelId: 1,
     title: 'Transportial is not responding',
     message: 'This window has stopped responding.',
     detail:
       'Reloading returns to the same screen. Anything typed into an open form is lost.',
+    signal,
   });
 
-  if (response === 0 && !window.isDestroyed()) reload(window);
+  if (response !== 0 || window.isDestroyed()) return;
+
+  // `loadURL` cannot rescue a hung renderer: a same-site navigation needs that
+  // renderer to run its own unload and commit, and its main thread is exactly
+  // what is stuck — the reload queues behind the hang and the button appears to
+  // do nothing. Killing the renderer is the one reliable way back in; the
+  // render-process-gone handler above then reloads the window.
+  window.webContents.forcefullyCrashRenderer();
 }
 
 function reload(window) {
