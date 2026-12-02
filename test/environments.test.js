@@ -35,6 +35,12 @@ describe('normaliseUrl', () => {
     expect(normaliseUrl('http://portal.otms.transportial.com')).toBeNull();
   });
 
+  it('treats *.localhost tenant hosts as loopback (RFC 6761)', () => {
+    expect(normaliseUrl('http://demo.localhost:3000')).toBe('http://demo.localhost:3000');
+    expect(normaliseUrl('http://localhost.evil.com')).toBeNull();
+    expect(normaliseUrl('http://demolocalhost:3000')).toBeNull();
+  });
+
   it('rejects non-web schemes, which could otherwise reach shell.openExternal', () => {
     expect(normaliseUrl('file:///etc/passwd')).toBeNull();
     expect(normaliseUrl('javascript:alert(1)')).toBeNull();

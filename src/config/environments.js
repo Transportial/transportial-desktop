@@ -66,7 +66,8 @@ function normaliseUrl(value) {
 }
 
 function isLoopbackHost(hostname) {
-  return hostname === 'localhost' || hostname === '127.0.0.1' || hostname === '[::1]';
+  // *.localhost always resolves to loopback (RFC 6761): local tenants such as demo.localhost.
+  return hostname === 'localhost' || hostname.endsWith('.localhost') || hostname === '127.0.0.1' || hostname === '[::1]';
 }
 
 /**

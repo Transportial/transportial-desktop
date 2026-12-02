@@ -67,6 +67,12 @@
         flex-wrap: wrap;
       }
 
+      .report {
+        align-self: center;
+        font-size: 12.5px;
+        color: var(--muted);
+      }
+
       .foot {
         display: flex;
         align-items: center;
@@ -102,6 +108,9 @@
         <button class="primary" id="retry" type="button">Try again</button>
         <button id="environment" type="button">Switch environment…</button>
         <button id="quit" type="button">Quit</button>
+        <!-- The shell's navigation guard hands this to the OS browser, so it
+             works even while the platform itself is unreachable. -->
+        <a class="report" href="https://transportial.com/report-issue">Report this issue</a>
       </div>
 
       <div class="foot">
