@@ -1,9 +1,13 @@
 name: Release
 
-# Tag-driven: `git tag v1.2.3 && git push --tags` builds, signs, notarises and
-# uploads all three platforms. The GitHub release is created as a DRAFT — press
-# Publish when you are happy with it, because electron-updater only offers a
-# release to installed clients once it is published.
+# Tag-driven: `git tag v1.2.3 && git push --tags` builds, signs and notarises
+# all three platforms, then ONE job puts every installer on ONE draft release.
+# (Letting each platform publish itself raced and split releases over several
+# drafts.) Press Publish when happy: electron-updater, and the website's
+# download links, only see published releases.
+#
+# Re-attaching an earlier run's installers without rebuilding (e.g. after one
+# platform had to be rebuilt): run this workflow with `artifacts_run_id`.
 #
 # Everything Apple-related belongs to the developers@transportial.com team: the
 # Developer ID certificate, the notarisation credentials and the Team ID must
@@ -19,6 +23,10 @@ on:
         description: 'Build and sign without creating a release'
         type: boolean
         default: false
+      artifacts_run_id:
+        description: 'Skip building; put the installers of this earlier run on the draft release'
+        type: string
+        default: ''
 
 concurrency:
   group: release-${{ github.ref }}
@@ -30,6 +38,7 @@ permissions:
 jobs:
   build:
     name: ${{ matrix.name }}
+    if: inputs.artifacts_run_id == ''
     runs-on: ${{ matrix.os }}
     # Per platform: notarisation is a queue at Apple's end, not our compute, and
     # two archives (arm64 + x64) go through it sequentially. 15 minutes each is
@@ -127,12 +136,10 @@ jobs:
             exit 1
           fi
 
-      - name: Build, sign and publish
+      # Never publishes: the `release` job below does, once, for all platforms.
+      - name: Build and sign
         shell: bash
         env:
-          # Release feed + asset upload. GITHUB_TOKEN is scoped to this repo.
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
           # macOS signing: base64 of the Developer ID Application .p12,
           # issued under the developers@transportial.com team.
           CSC_LINK: ${{ secrets.CSC_LINK }}
@@ -153,20 +160,14 @@ jobs:
           # and SmartScreen warns on download until a certificate is added.
           WIN_CSC_LINK: ${{ secrets.WIN_CSC_LINK }}
           WIN_CSC_KEY_PASSWORD: ${{ secrets.WIN_CSC_KEY_PASSWORD }}
-        run: |
-          if [ "${{ inputs.dry_run }}" = "true" ]; then
-            npm run ${{ matrix.command }} -- --publish never
-          else
-            npm run ${{ matrix.command }} -- --publish always
-          fi
+        run: npm run ${{ matrix.command }} -- --publish never
 
       - name: Remove the API key from the runner
         if: always() && steps.api-key.outputs.path != ''
         shell: bash
         run: rm -f "${{ steps.api-key.outputs.path }}"
 
-      # Kept regardless of publishing, so a failed upload does not mean a lost
-      # build — and so a dry run still gives you something to install and check.
+      # The release job collects these; a dry run leaves them to install and check.
       - name: Upload build artefacts
         if: always()
         uses: actions/upload-artifact@v4
@@ -184,3 +185,46 @@ jobs:
             builds/*.tar.gz
             builds/latest*.yml
             builds/*.blockmap
+
+  release:
+    name: Draft release
+    needs: build
+    # After a full build, or on its own for `artifacts_run_id`. Never on a dry run.
+    if: >-
+      always() && inputs.dry_run != true &&
+      (needs.build.result == 'success' ||
+       (needs.build.result == 'skipped' && inputs.artifacts_run_id != ''))
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Collect the installers
+        shell: bash
+        env:
+          RUN_ID: ${{ inputs.artifacts_run_id || github.run_id }}
+        run: |
+          gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --dir artefacts
+          mkdir dist
+          find artefacts -type f -exec mv {} dist/ \;
+          ls -la dist
+          # Without its feed file a platform never sees the update.
+          for feed in latest.yml latest-mac.yml latest-linux.yml; do
+            if [ ! -f "dist/$feed" ]; then
+              echo "::error::$feed is missing — that platform would never be offered this release"
+              exit 1
+            fi
+          done
+
+      - name: Put them on one draft release
+        shell: bash
+        run: |
+          version="$(node -p "require('./package.json').version")"
+          tag="v$version"
+          if gh release view "$tag" --json isDraft --jq .isDraft >/dev/null 2>&1; then
+            gh release upload "$tag" dist/* --clobber
+          else
+            gh release create "$tag" dist/* --draft --title "$version" --verify-tag --generate-notes
+          fi
