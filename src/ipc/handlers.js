@@ -4,6 +4,7 @@ const logger = require('../util/logger');
 const settings = require('../settings/store');
 const badge = require('../features/badge');
 const downloads = require('../features/downloads');
+const fileDrag = require('../features/fileDrag');
 const notifications = require('../features/notifications');
 const settingsGroups = require('../features/settingsGroups');
 const tray = require('../features/tray');
@@ -12,7 +13,7 @@ const navigation = require('../security/navigation');
 const windowManager = require('../windows/windowManager');
 const { allowedOrigins, listEnvironments } = require('../config/environments');
 const { sanitisePath } = require('../util/deepLinkUrl');
-const { INVOKE, INTERNAL } = require('./channels');
+const { INVOKE, SEND, INTERNAL } = require('./channels');
 
 /**
  * Every entry point the renderer can call.
@@ -175,6 +176,20 @@ function register(context = {}) {
   }));
 
   handle(INVOKE.OPEN_PATH, async (payload) => ({ ok: await downloads.openPath(payload.path) }));
+
+  handle(INVOKE.STAGE_FILE_DRAG, (payload) => fileDrag.stage(payload));
+
+  ipcMain.on(SEND.START_FILE_DRAG, (event, payload) => {
+    if (!isTrustedSender(event)) {
+      logger.warn('ipc: rejected drag from untrusted frame');
+      return;
+    }
+    try {
+      fileDrag.startDrag(event.sender, payload?.token);
+    } catch (error) {
+      logger.error('ipc: start drag failed', error);
+    }
+  });
 
   handle(INVOKE.SETTINGS_GET, () => settings.getAll());
 

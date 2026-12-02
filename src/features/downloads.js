@@ -1,10 +1,11 @@
 const fs = require('fs');
 const path = require('path');
 
-const { app, shell } = require('electron');
+const { BrowserWindow, app, shell } = require('electron');
 
 const logger = require('../util/logger');
 const settings = require('../settings/store');
+const fileDrag = require('./fileDrag');
 const notifications = require('./notifications');
 const windowManager = require('../windows/windowManager');
 const { EVENT } = require('../ipc/channels');
@@ -12,10 +13,10 @@ const { EVENT } = require('../ipc/channels');
 /**
  * Downloads: CMRs, invoice PDFs, document exports, packing lists.
  *
- * In the browser these vanish into the download shelf.  Here the app gets
- * progress events it can render inline, and a finished file offers "show in
- * folder" / "open" straight from a notification — which is what a planner
- * printing a CMR actually wants next.
+ * In the browser these vanish into the download shelf.  Here the window that
+ * started one gets progress events it renders as a card, the taskbar/dock shows
+ * progress, and a finished file comes with a drag token so it can go straight
+ * into an e-mail — which is what a planner printing a CMR actually wants next.
  */
 
 /** @type {Map<string, {fileName: string, savePath: string, receivedBytes: number, totalBytes: number}>} */
@@ -36,8 +37,62 @@ function uniqueDestination(directory, fileName) {
   return candidate;
 }
 
-function emit(payload) {
+function ownerWindow(webContents) {
+  if (!webContents) return null;
+  try {
+    return BrowserWindow.fromWebContents(webContents) || null;
+  } catch (_error) {
+    return null;
+  }
+}
+
+// Only the window that asked shows the card; a popout's CMR should not pop up
+// on the planboard monitor.  Unknown origin: every window, as before.
+function emit(window, payload) {
+  if (window && !window.isDestroyed()) {
+    windowManager.sendTo(window, EVENT.DOWNLOAD_PROGRESS, payload);
+    return;
+  }
   windowManager.broadcast(EVENT.DOWNLOAD_PROGRESS, payload);
+}
+
+function setProgress(window, fraction) {
+  if (!window || window.isDestroyed() || typeof window.setProgressBar !== 'function') return;
+  window.setProgressBar(fraction);
+}
+
+/** Pure: 0..1 for a known size, 2 (indeterminate) for a streamed one. */
+function progressFraction(receivedBytes, totalBytes) {
+  if (!totalBytes || totalBytes <= 0) return 2;
+  return Math.min(Math.max(receivedBytes / totalBytes, 0), 1);
+}
+
+function announceFinished(savePath, fileName) {
+  try {
+    // Bounces the Downloads stack in the macOS dock, like Safari does.
+    if (process.platform === 'darwin' && app.dock?.downloadFinished) app.dock.downloadFinished(savePath);
+    app.addRecentDocument?.(savePath);
+  } catch (error) {
+    logger.warn('downloads: could not announce finished download', error.message);
+  }
+
+  if (settings.get('notifyOnDownloadComplete')) {
+    notifications.notify({
+      kind: 'download',
+      title: 'Download complete',
+      body: fileName,
+      revealPath: savePath,
+    });
+  }
+}
+
+async function dragTokenFor(savePath) {
+  try {
+    return await fileDrag.register(savePath);
+  } catch (error) {
+    logger.warn('downloads: could not make download draggable', error.message);
+    return undefined;
+  }
 }
 
 /**
@@ -48,6 +103,7 @@ function applyTo(session) {
     sequence += 1;
     const id = `download-${sequence}`;
     const fileName = item.getFilename();
+    const window = ownerWindow(webContents);
 
     if (!settings.get('askWhereToSaveDownloads')) {
       // Silent, browser-like behaviour: straight to Downloads with a
@@ -62,7 +118,7 @@ function applyTo(session) {
       totalBytes: item.getTotalBytes(),
     });
 
-    emit({ id, fileName, state: 'started', receivedBytes: 0, totalBytes: item.getTotalBytes() });
+    emit(window, { id, fileName, state: 'started', receivedBytes: 0, totalBytes: item.getTotalBytes() });
 
     item.on('updated', (updatedEvent, state) => {
       const entry = active.get(id);
@@ -70,8 +126,9 @@ function applyTo(session) {
 
       const receivedBytes = item.getReceivedBytes();
       active.set(id, { ...entry, receivedBytes, savePath: item.getSavePath() });
+      setProgress(window, progressFraction(receivedBytes, item.getTotalBytes()));
 
-      emit({
+      emit(window, {
         id,
         fileName,
         state: state === 'interrupted' ? 'interrupted' : 'progressing',
@@ -81,31 +138,31 @@ function applyTo(session) {
       });
     });
 
-    item.once('done', (doneEvent, state) => {
+    item.once('done', async (doneEvent, state) => {
       const savePath = item.getSavePath();
       active.delete(id);
+      setProgress(window, -1);
 
-      emit({
+      const completed = state === 'completed';
+      // The name on disk, which de-duplication may have changed to "cmr (1).pdf".
+      const savedName = completed ? path.basename(savePath) : fileName;
+
+      emit(window, {
         id,
-        fileName,
+        fileName: savedName,
         state,
-        savePath: state === 'completed' ? savePath : undefined,
+        savePath: completed ? savePath : undefined,
+        dragToken: completed ? await dragTokenFor(savePath) : undefined,
         receivedBytes: item.getReceivedBytes(),
         totalBytes: item.getTotalBytes(),
       });
 
-      if (state !== 'completed') {
+      if (!completed) {
         logger.warn('downloads: finished with state', state, fileName);
         return;
       }
 
-      if (settings.get('notifyOnDownloadComplete')) {
-        notifications.notify({
-          kind: 'download',
-          title: 'Download complete',
-          body: fileName,
-        });
-      }
+      announceFinished(savePath, savedName);
     });
   });
 }
@@ -161,4 +218,4 @@ async function openPath(filePath) {
   return true;
 }
 
-module.exports = { OPENABLE_EXTENSIONS, canOpen, applyTo, showInFolder, openPath };
+module.exports = { OPENABLE_EXTENSIONS, canOpen, applyTo, showInFolder, openPath, progressFraction };

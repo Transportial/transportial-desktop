@@ -36,7 +36,9 @@ export const app = {
   isPackaged: false,
   setBadgeCount: vi.fn(() => true),
   getAppMetrics: vi.fn(() => []),
-  dock: { setBadge: vi.fn(), bounce: vi.fn() },
+  getFileIcon: vi.fn(() => Promise.resolve({ isEmpty: () => false, kind: 'file-icon' })),
+  addRecentDocument: vi.fn(),
+  dock: { setBadge: vi.fn(), bounce: vi.fn(), downloadFinished: vi.fn() },
   quit: vi.fn(),
   name: 'Transportial OTMS',
 };
@@ -50,6 +52,7 @@ export const shell = {
 export const nativeImage = {
   createFromDataURL: vi.fn((url) => ({ url })),
   createFromPath: vi.fn(() => ({ resize: vi.fn(() => ({})) })),
+  createEmpty: vi.fn(() => ({ isEmpty: () => true })),
 };
 
 export const nativeTheme = { shouldUseDarkColors: false };

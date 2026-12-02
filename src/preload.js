@@ -33,6 +33,11 @@ const INVOKE = {
   UPDATE_CHECK: 'desktop:update:check',
   UPDATE_INSTALL: 'desktop:update:install',
   PRINT: 'desktop:window:print',
+  STAGE_FILE_DRAG: 'desktop:file:stage-drag',
+};
+
+const SEND = {
+  START_FILE_DRAG: 'desktop:file:start-drag',
 };
 
 const INTERNAL = {
@@ -117,6 +122,17 @@ const api = {
   },
 
   /**
+   * Native drag-out (into an e-mail, onto the desktop).  `stageDrag` copies a
+   * document the app fetched into a temp file and returns `{token}`;
+   * `startDrag(token)` must be called from `dragstart` itself.  Finished
+   * downloads arrive with their own `dragToken`.
+   */
+  files: {
+    stageDrag: (fileName, bytes) => ipcRenderer.invoke(INVOKE.STAGE_FILE_DRAG, { fileName, bytes }),
+    startDrag: (token) => ipcRenderer.send(SEND.START_FILE_DRAG, { token }),
+  },
+
+  /**
    * Electron 32 removed `File.path`, which the document upload used to read
    * for drag-and-dropped files.  This is the supported replacement.
    */
@@ -175,5 +191,5 @@ if (isShellPage) {
 // Exported for the parity test only; `module` does not exist in the sandboxed
 // renderer, so this is a no-op at runtime.
 if (typeof module !== 'undefined' && module.exports) {
-  module.exports = { INVOKE, EVENT, INTERNAL, api, shellPageApi };
+  module.exports = { INVOKE, SEND, EVENT, INTERNAL, api, shellPageApi };
 }

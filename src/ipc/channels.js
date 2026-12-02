@@ -29,6 +29,14 @@ const INVOKE = {
   UPDATE_CHECK: 'desktop:update:check',
   UPDATE_INSTALL: 'desktop:update:install',
   PRINT: 'desktop:window:print',
+  STAGE_FILE_DRAG: 'desktop:file:stage-drag',
+};
+
+// --- renderer -> main, fire-and-forget (send / on) ---
+// A native drag must start while the renderer's `dragstart` is still running;
+// awaiting an invoke round-trip would let the mouse gesture end first.
+const SEND = {
+  START_FILE_DRAG: 'desktop:file:start-drag',
 };
 
 // --- main -> renderer (send / on) ---
@@ -50,4 +58,4 @@ const INTERNAL = {
   QUIT: 'desktop:internal:quit',
 };
 
-module.exports = { INVOKE, EVENT, INTERNAL };
+module.exports = { INVOKE, SEND, EVENT, INTERNAL };

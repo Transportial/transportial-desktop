@@ -20,6 +20,10 @@ describe('preload channel parity', () => {
     expect(preload.INVOKE).toEqual(channels.INVOKE);
   });
 
+  it('declares exactly the fire-and-forget channels main listens on', () => {
+    expect(preload.SEND).toEqual(channels.SEND);
+  });
+
   it('declares exactly the event channels main broadcasts', () => {
     expect(preload.EVENT).toEqual(channels.EVENT);
   });
@@ -45,7 +49,7 @@ describe('exposed api', () => {
       (method) => expect(typeof preload.api[method]).toBe('function')
     );
 
-    ['settings', 'environments', 'updates', 'downloads', 'window'].forEach((group) =>
+    ['settings', 'environments', 'updates', 'downloads', 'files', 'window'].forEach((group) =>
       expect(typeof preload.api[group]).toBe('object')
     );
   });
@@ -60,5 +64,14 @@ describe('exposed api', () => {
 
   it('tolerates a non-function listener rather than throwing into the page', () => {
     expect(typeof preload.api.onNavigate(undefined)).toBe('function');
+  });
+
+  it('starts a drag with a send, not an invoke — it must happen inside dragstart', () => {
+    const { ipcRenderer } = require('electron');
+    ipcRenderer.send.mockClear();
+
+    preload.api.files.startDrag('token-1');
+
+    expect(ipcRenderer.send).toHaveBeenCalledWith(channels.SEND.START_FILE_DRAG, { token: 'token-1' });
   });
 });

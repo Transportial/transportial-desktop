@@ -1,4 +1,4 @@
-const { Notification } = require('electron');
+const { Notification, shell } = require('electron');
 
 const logger = require('../util/logger');
 const settings = require('../settings/store');
@@ -55,7 +55,7 @@ function admit(timestamps, now) {
   return { recent, allowed: recent.length < MAXIMUM_PER_WINDOW };
 }
 
-function show({ title, body, path, silent, kind }) {
+function show({ title, body, path, silent, kind, revealPath }) {
   if (!Notification.isSupported()) return false;
 
   const notification = new Notification({
@@ -67,6 +67,11 @@ function show({ title, body, path, silent, kind }) {
   });
 
   notification.on('click', () => {
+    // A finished download: the file is what the user wants, not the app.
+    if (revealPath) {
+      shell.showItemInFolder(revealPath);
+      return;
+    }
     if (path) {
       windowManager.navigateMain(path);
       return;

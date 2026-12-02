@@ -14,6 +14,7 @@ const badge = require('./features/badge');
 const contextMenu = require('./features/contextMenu');
 const diagnostics = require('./features/diagnostics');
 const downloads = require('./features/downloads');
+const fileDrag = require('./features/fileDrag');
 const menu = require('./features/menu');
 const power = require('./features/power');
 const settingsGroups = require('./features/settingsGroups');
@@ -396,6 +397,8 @@ if (!gotTheLock) {
       website: 'https://transportial.com',
     });
 
+    // Staged drag copies from the last run; only one instance gets this far.
+    fileDrag.clearStaged();
     bootstrap();
     flushPendingDeepLink();
 
