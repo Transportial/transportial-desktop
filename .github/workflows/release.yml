@@ -209,6 +209,9 @@ jobs:
           gh run download "$RUN_ID" --repo "$GITHUB_REPOSITORY" --dir artefacts
           mkdir dist
           find artefacts -type f -exec mv {} dist/ \;
+          # The names latest.yml points at: electron-builder's own publisher turned
+          # spaces into dashes, `gh release upload` would turn them into dots.
+          for file in dist/*' '*; do [ -e "$file" ] && mv "$file" "${file// /-}"; done
           ls -la dist
           # Without its feed file a platform never sees the update.
           for feed in latest.yml latest-mac.yml latest-linux.yml; do
