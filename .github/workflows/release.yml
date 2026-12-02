@@ -183,3 +183,4 @@ jobs:
             builds/*.rpm
             builds/*.tar.gz
             builds/latest*.yml
+            builds/*.blockmap
